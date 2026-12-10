@@ -41,6 +41,7 @@ Para leer facturas con IA hace falta una clave de la API de Claude en `ANTHROPIC
 # Facturas: una a una, o una carpeta entera (las contabilizadas pasan a procesadas/)
 finsoft factura leer --entidad AUT1 factura.pdf
 finsoft bandeja --entidad AUT1 bandeja/AUT1 --si      # --si: contabiliza sola si no hay avisos
+# las contabilizadas (y las que ya lo estaban) se renombran y archivan en documentos/AÑO/nT/ENTIDAD
 finsoft factura alta --entidad AUT1 ejemplos/facturas.json
 finsoft factura lista --entidad AUT1 --desde 2026-01-01
 finsoft factura cobro-pago --entidad AUT1 12 --fecha 2026-02-15

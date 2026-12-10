@@ -195,6 +195,18 @@ def preparar(conn, entidad: Entidad, f: FacturaInput) -> dict:
                 avisos=avisos)
 
 
+def ya_registrada(conn, entidad: Entidad, f: "FacturaInput", total) -> bool:
+    """La misma factura (mismo número, tipo e importe total) ya está contabilizada."""
+    if f.tipo == "emitida":
+        r = buscar_emitida(conn, entidad, f.numero)
+    else:
+        from .entidades import normalizar_nif
+        r = conn.execute("SELECT f.* FROM facturas f JOIN terceros t ON t.id=f.tercero_id WHERE f.entidad_id=?"
+                         " AND f.tipo='recibida' AND f.numero=? AND (t.nif=? OR t.nombre=?)",
+                         (entidad.id, f.numero, normalizar_nif(f.tercero_nif), f.tercero_nombre)).fetchone()
+    return r is not None and r["total"] == to_cents(total)
+
+
 def buscar_emitida(conn, entidad: Entidad, numero: str):
     return conn.execute("SELECT * FROM facturas WHERE entidad_id=? AND tipo='emitida' AND numero=?",
                         (entidad.id, numero)).fetchone()

@@ -105,3 +105,24 @@ def test_fecha_operacion_y_devengo(conn, aut1, tmp_path):
     facturas.registrar(conn, aut1, fi)
     assert iva.modelo_303(conn, aut1, 2026, 3)["casillas"]["07"] == 100000   # IVA en el 3T (devengo)
     assert iva.modelo_303(conn, aut1, 2026, 4)["casillas"].get("07", 0) == 0
+
+
+def test_bandeja_archiva_y_reconoce_ya_registradas(tmp_path):
+    from click.testing import CliRunner
+    from finsoft.cli import main
+    from tests.conftest import CONFIG
+    dbp, band, arch = str(tmp_path / "t.db"), tmp_path / "bandeja", tmp_path / "documentos"
+    band.mkdir()
+    r = CliRunner()
+    assert r.invoke(main, ["--db", dbp, "init", "--config", str(CONFIG)]).exit_code == 0
+    plantilla_profesional(band / "fra.xlsx", 450, cliente="Cliente Ejemplo SL (B12345674)")
+    res = r.invoke(main, ["--db", dbp, "bandeja", "--entidad", "AUT1", str(band), "--si", "--archivo", str(arch)])
+    assert res.exit_code == 0, res.output
+    archivados = list(arch.rglob("*.xlsx"))
+    assert [p.relative_to(arch).as_posix() for p in archivados] == \
+        ["2026/3T/AUT1/2026-07-13_emitida_2026-003_Cliente_Ejemplo_SL.xlsx"]
+    assert not any(band.iterdir())
+    # el mismo documento otra vez: no se duplica y también se archiva
+    plantilla_profesional(band / "fra.xlsx", 450, cliente="Cliente Ejemplo SL (B12345674)")
+    res = r.invoke(main, ["--db", dbp, "bandeja", "--entidad", "AUT1", str(band), "--si", "--archivo", str(arch)])
+    assert "Ya estaba registrada" in res.output and len(list(arch.rglob("*.xlsx"))) == 2

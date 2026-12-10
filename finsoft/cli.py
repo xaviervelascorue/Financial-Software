@@ -123,28 +123,34 @@ def factura_alta(ctx, entidad, fichero, si):
                 click.secho(f"  ✖ {ex}", fg="red")
 
 
-def _leer_y_registrar(conn, e, path: Path, si: bool, sustituir: bool = False) -> bool:
+def _leer_y_registrar(conn, e, path: Path, si: bool, sustituir: bool = False, devolver_estado: bool = False):
+    """Lee, propone y registra. Estado: registrada | duplicada (ya estaba, mismo número e importe) | pendiente."""
+    def fin(estado, fi=None):
+        return (estado, fi) if devolver_estado else estado == "registrada"
     try:
         fi = leer_factura(conn, path, e)
     except ExtraccionError as ex:
         click.secho(f"  ✖ {path.name}: {ex}", fg="red")
-        return False
+        return fin("pendiente")
     try:
         p = _mostrar_propuesta(conn, e, fi)
     except (ValueError, KeyError) as ex:
         click.secho(f"  ✖ {path.name}: {ex}", fg="red")
-        return False
+        return fin("pendiente", fi)
+    if not sustituir and facturas.ya_registrada(conn, e, fi, p["total"]):
+        click.secho("  ✔ Ya estaba registrada (mismo número e importe)", fg="green")
+        return fin("duplicada", fi)
     if si and p["avisos"]:
         click.secho("  → Tiene avisos: se deja para revisión manual", fg="yellow")
-        return False
+        return fin("pendiente", fi)
     if si or click.confirm("  ¿Contabilizar?", default=True):
         try:
             fid = facturas.registrar(conn, e, fi, sustituir=sustituir)
             click.secho(f"  ✔ Registrada (id {fid})", fg="green")
-            return True
+            return fin("registrada", fi)
         except facturas.FacturaDuplicada as ex:
             click.secho(f"  ✖ {ex}", fg="red")
-    return False
+    return fin("pendiente", fi)
 
 
 @factura.command("leer")
@@ -203,21 +209,25 @@ def factura_borrar(ctx, entidad, factura_id):
 @click.option("--entidad", required=True)
 @click.argument("carpeta", type=click.Path(exists=True, file_okay=False))
 @click.option("--si", is_flag=True, help="Contabilizar automáticamente las facturas sin avisos")
+@click.option("--archivo", default="documentos", show_default=True, type=click.Path(file_okay=False),
+              help="Carpeta donde se archivan los documentos ya contabilizados")
 @click.pass_context
-def bandeja(ctx, entidad, carpeta, si):
-    """Procesa todas las facturas de una carpeta. Las contabilizadas pasan a 'procesadas/'."""
+def bandeja(ctx, entidad, carpeta, si, archivo):
+    """Procesa todas las facturas de una carpeta. Las contabilizadas (y las que ya lo estaban) se renombran y
+    se archivan en ARCHIVO/AÑO/TRIMESTRE/ENTIDAD; las que necesitan revisión se quedan en la bandeja."""
+    from . import archivo as arch
     conn, e = ctx.obj, _entidad(ctx, entidad)
     carpeta = Path(carpeta)
-    hechas = carpeta / "procesadas"
     ficheros = sorted(p for p in carpeta.iterdir() if p.is_file() and p.suffix.lower() in FORMATOS)
     ok = 0
     for f in ficheros:
         click.echo(f"\n→ {f.name}")
-        if _leer_y_registrar(conn, e, f, si):
-            hechas.mkdir(exist_ok=True)
-            shutil.move(str(f), hechas / f.name)
+        estado, fi = _leer_y_registrar(conn, e, f, si, devolver_estado=True)
+        if estado in ("registrada", "duplicada"):
+            destino = arch.archivar(f, fi, e, archivo)
+            click.echo(f"  → Archivada en {destino}")
             ok += 1
-    click.echo(f"\n{ok}/{len(ficheros)} facturas contabilizadas")
+    click.echo(f"\n{ok}/{len(ficheros)} documentos contabilizados y archivados")
 
 
 @factura.command("lista")
